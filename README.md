@@ -15,7 +15,9 @@ Open `http://127.0.0.1:8000`. Run the automated tests with `python -m unittest d
 
 ## Project files
 
-- `src/`, `test/`, and `data-sample/` contain the legacy Java application, tests, and migration inputs.
+- `src/` and `data-sample/` contain the legacy Java application and migration inputs. The target tests are in `reengineered/tests/`.
 - `reengineered/pos/` contains the layered application, SQLite schema, and migration utility.
 - `reengineered/docs/TECHNICAL_REPORT.md` documents the six reengineering phases, architecture, risks, and team contribution templates.
 - `reengineered/output/` contains the presentation slides.
+
+The sample member names and identifiers are synthetic. The legacy storekeeper credential file is omitted from this public repository.
