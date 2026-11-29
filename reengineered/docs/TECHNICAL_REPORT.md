@@ -1,248 +1,239 @@
 # Software Reengineering of the Souvenir Store POS
 
-**Course project technical report**  
-**Source system:** `yangzai/unit1-ca` Java Swing application  
-**Reengineered implementation:** Python 3, SQLite, standard-library HTTP server  
-**Submission deadline:** 1 December 2026  
-**Group members:** `[Member 1 name and ID]`, `[Member 2 name and ID]`, `[Member 3 name and ID]`  
-**Repository:** `[Private group repository URL to be added by the team]`
-
-> Team completion required: replace every bracketed identity, repository, and signature field with verified group information. No member contributions or signatures can be inferred from the supplied files.
+**Technical report**  
+**Legacy baseline:** Java Swing POS from yangzai/unit1-ca  
+**Target:** Python 3, SQLite, and a standard-library HTTP server  
+**Test run:** 29 November 2026, 11 tests passed
 
 ## Executive summary
 
-This project reengineers the supplied desktop point-of-sale application into a small layered web application backed by SQLite. The legacy source is a Java Swing program whose managers combine domain rules, in-memory indexes, table models, file parsing, and persistence. The new implementation separates the HTTP presentation adapter, POS services, repository boundary, and database schema. A repeatable one-time migration imports the original sample files and reports inconsistent rows. Checkout is implemented as an atomic database transaction that updates inventory and member points together.
+This report records the reengineering of a Java Swing point-of-sale application into a small layered web application backed by SQLite. The original system mixes user interface components, business rules, collection management, and flat-file persistence inside manager classes. The reengineered version separates the HTTP presentation adapter, POS service, repository, database connection/schema, and legacy-data migration utility.
 
-The retained workflows include product and category listing and creation, member and discount data migration, sale recording, stock deduction, member point accrual and redemption, and a recent-sales report. The new implementation uses only Python's standard library, so it has no third-party runtime dependencies. Eleven automated tests cover checkout, discounts, rollback, stock constraints, duplicate line consolidation, loyalty points, sample migration, and rerun safety.
+The implementation preserves the core catalog, inventory, member, discount, checkout, loyalty, and sales-summary concepts. Checkout now validates a sale and performs inventory, sale-line, and member-point changes in a single database transaction. The migration utility converts sample data files into relational records and reports inconsistent rows. Money is represented in integer cents in the target database.
 
-The result is a course demonstration. The legacy source has capabilities that have not been fully reproduced in the new UI: authentication, vendor purchasing workflows, printer integrations, full membership/discount administration forms, and all report views. The APIs and services cover more than the browser forms currently expose. These gaps are recorded explicitly in the risk register and limitations; teams should not describe them as completed features.
+The automated test run completed successfully: 11 tests passed and none failed. That result demonstrates the tested target behaviors; it does not establish full functional parity with every legacy screen. Authentication, vendor purchasing, printing, and several legacy report and administration screens remain incomplete and are documented as limitations.
 
-## 1. Inventory analysis
+### Measured project outcomes
 
-### 1.1 Repository assets
+| Measure | Result | Evidence |
+|---|---:|---|
+| Legacy Java source files inventoried | 40 | Source tree inventory |
+| Main target Python modules | 5 | HTTP, service, repository, database, migration modules |
+| Target relational tables | 8 | SQLite schema |
+| Reengineered automated tests | 11 / 11 passed | Test run on 29 November 2026 |
+| Sample rows imported | 58 | 5 categories, 10 products, 11 members, 5 discounts, 20 vendors, 3 sales, 4 sale lines |
 
-The supplied checkout contains Java source under `src/`, JUnit-style tests under `test/`, plain text sample data under `data-sample/`, Eclipse/IntelliJ project metadata, shell and batch submission scripts, a bundled 7-Zip utility, and an existing Word report file in `submission/docs/report.doc`. There is no `.git` directory in the supplied workspace, so the local history and contributor commits cannot be inspected. The source README identifies the original public repository and instructs users to copy `data-sample` to a runtime `data` directory.
+The imported row total is a count of records across those entity groups, not a claim that the original flat-file data is complete or financially audited.
+
+## 1. Scope and method
+
+The work follows the six phases of a software reengineering process: inventory analysis, document restructuring, reverse engineering, code restructuring, data restructuring, and forward engineering. Risk analysis and testing are treated as continuous activities across the phases.
+
+The supplied Java source and sample records were inspected to identify modules, data formats, workflows, and dependencies. The recovered behavior was compared with the new service and migration implementation. The target test suite was then executed with Python unittest from the reengineered project directory. No performance or security certification is claimed; this is a local classroom demonstration.
+
+## 2. Inventory analysis
+
+### 2.1 Asset inventory
+
+The inspected checkout contains 40 Java source files, 11 legacy sample-data files, a legacy Java test tree, IDE metadata, shell and batch launch/build scripts, a bundled 7-Zip utility, and an old Word report. The reengineered application contains five main Python modules, a test module, a README, and this technical report. Generated database files and user-specific runtime data are not treated as source assets.
 
 | Asset group | Examples | Status | Reengineering decision |
 |---|---|---|---|
-| Java application source | Swing panels; `StoreApplication`; managers; entities; printer classes | Active legacy baseline | Retain as evidence and regression reference; do not overwrite |
-| Legacy tests | Entity and manager test classes in `test/` | Analyzed locally; fixtures contain member-like names and identifiers | Omitted from the public mirror to avoid publishing those values; target behavior is covered by `reengineered/tests/` |
-| Sample records | Category, Products, Members, Discounts, Transactions, Storekeepers, vendor files | Active migration input | Preserve; migrate to normalized SQLite tables |
-| IDE metadata | `.project`, `.classpath`, `.iml`, `.userlibraries`, `.idea/` | Environment-specific | Not required by new runtime; preserve for legacy inspection |
-| Launch/build scripts | `submission.bat`, `submission.sh`, `submission/compile.bat` | Legacy-only | Not used by the Python implementation |
-| Bundled archive utility | `tools/7z.exe`, `tools/7z.dll` | Packaging support | Not a runtime dependency |
-| Existing report | `submission/docs/report.doc` | Unverified legacy artifact | Not treated as current project documentation |
-| New application | `reengineered/pos/` | Active | Layered Python + SQLite implementation |
-| New tests/docs | `reengineered/tests/`, `reengineered/docs/` | Active | Source-controlled deliverables |
+| Java application source | Swing panels, StoreApplication, managers, entities, printers | Active legacy baseline | Retain as behavior and architecture evidence |
+| Legacy Java tests | Entity and manager tests under test/ | Existing regression reference | Analyze fixtures; target behavior is exercised by the Python suite |
+| Sample records | Categories, products, members, discounts, transactions, vendors | Migration input | Import into normalized SQLite tables |
+| IDE metadata | Eclipse and IntelliJ project files | Environment-specific | Keep for legacy inspection; not required by target runtime |
+| Build and launch scripts | Batch and shell scripts | Legacy-only | Not used by the Python implementation |
+| Bundled 7-Zip utility | Executable and library | Packaging support | Not a target runtime dependency |
+| Existing Word report | submission/docs/report.doc | Unverified legacy artifact | Not used as the current technical specification |
+| Target application | pos/web.py, services.py, repositories.py, database.py, migrate.py | Active | Use as the forward-engineered application |
+| Target tests and documentation | tests/test_pos.py, README.md, docs/ | Active | Maintain as project verification and explanation |
 
-### 1.2 Dependency map
+### 2.2 Legacy dependency structure
 
-```mermaid
-flowchart LR
-  Swing[Java Swing UI] --> Managers[Manager classes]
-  Managers --> Entities[Domain entities]
-  Managers --> Util[CSV/date utility]
-  Managers --> FlatFiles[(data/*.dat files)]
-  Managers --> SwingModels[AbstractTableModel]
-  Checkout[CheckoutPanel] --> TransactionManager
-  TransactionManager --> ProductManager
-  TransactionManager --> MemberManager
-```
+![Figure 1. Legacy POS dependencies](figures/legacy_architecture.png)
 
-Manager objects are instantiated in `StoreApplication` and passed into UI callbacks. Managers own both collection state and file I/O, with the Swing table model exposed to the presentation. The dependency direction therefore points from domain management toward UI table abstractions in addition to storage utilities.
+The application starts in StoreApplication, which creates manager instances and Swing panels. UI callbacks call manager methods. Managers combine collection state, business operations, flat-file reads and writes, and Swing table-model access. This means business managers depend on both storage utilities and presentation abstractions.
 
-### 1.3 Asset quality and risks
+### 2.3 Inventory findings and risks
 
-The source has no standard build descriptor in the workspace. The sample data uses positional comma-delimited rows without schema/version metadata. The legacy parser splits on commas, so fields containing commas cannot be represented safely. Product and transaction loaders silently skip or default some invalid data. The login data stores plaintext passwords. Java tests exist, but the repository cannot be executed here without first establishing the original build/runtime setup.
+The legacy checkout has no standard build descriptor in the supplied project. Its records are positional comma-delimited text without schema versions. The parser is not quote-aware, so commas in a field can corrupt row boundaries. Some loaders skip or default malformed values. The storekeeper sample file contains plaintext credentials. These findings informed the migration design, the explicit omissions from the target, and the risk register in Section 8.
 
-## 2. Document restructuring and recovered operation
+## 3. Document restructuring
 
-The original program starts in `StoreApplication`. It validates a storekeeper using `StoreKeeperManager`, constructs a collection of manager instances from `data/*.dat`, creates Swing panels, and connects panel listeners to manager methods. `CheckoutPanel` obtains products, members, and discounts through callbacks; `TransactionManager` validates payment, redeems and awards points, deducts product quantities, and serializes transaction rows. The GUI displays table models directly exposed by manager classes.
+The source files and sample records were the available operational evidence. The restructured project documentation now explains how the application starts, which modules own each responsibility, how legacy data is migrated, what the target schema stores, how to run the application and tests, and which capabilities remain incomplete.
 
-The source files and sample records served as the authoritative operational documentation. This report and `README.md` now describe setup, layers, records, migration, and limitations. The reconstructed architecture is shown above and the target design below.
+The recovered startup sequence is: validate a storekeeper, read flat files into manager objects, create Swing panels, connect callbacks to manager methods, and display manager-provided table models. During checkout, the cart is validated, payment and loyalty rules are applied, inventory is deducted, and transaction rows are written to flat files.
 
-### Recovered modules
-
-| Legacy module | Responsibility recovered |
+| Legacy module | Recovered responsibility |
 |---|---|
-| `gui/` | Login, checkout, catalog/inventory/member/discount forms, reports, dialogs |
-| `category/` | Category entity and manager; category-code product grouping |
-| `product/` | Product data, barcode/product indexes, low-stock selection, file storage |
-| `customer/`, `customer/member/` | Public customer and members with loyalty points |
-| `discount/` | Date/member criteria and percentage discounts |
-| `transaction/` | Cart line aggregation, payment validation, sales, loyalty, inventory deduction |
-| `vendor/` | Vendor list loaded from category-specific files |
-| `storekeeper/` | Credential validation against sample storekeeper records |
-| `printer/` | Receipt and adhesive label printing abstractions |
-| `util/` | Delimited-field parsing, default parsing, date and currency formatting |
+| gui | Login, checkout, catalog, inventory, member, discount, and report screens |
+| category | Category records and category-code product grouping |
+| product | Product data, barcode lookup, stock thresholds, and file persistence |
+| customer and customer.member | Public customer and member loyalty points |
+| discount | Date and member eligibility with percentage reductions |
+| transaction | Cart aggregation, payment, sale recording, loyalty, and stock deduction |
+| vendor | Vendor lists grouped by category |
+| storekeeper | Credential validation from sample records |
+| printer | Receipt and adhesive-label printing abstractions |
+| util | Delimited parsing and date/currency helpers |
 
-## 3. Reverse engineering findings
+## 4. Reverse engineering findings
 
-### 3.1 Domain model
+### 4.1 Recovered domain model
 
-```mermaid
-classDiagram
-  class Category { +id +name }
-  class Product { +id +name +description +quantity +price +barcode +threshold +orderQuantity }
-  class Member { +id +phone +points }
-  class Discount { +code +description +start +period +percent +memberOnly }
-  class Transaction { +id +date +subtotal +payment +redeemPoint +creditPoint }
-  class TransactionItem { +quantity }
-  class Vendor { +name +description }
-  Category "1" --> "many" Product
-  Transaction "1" --> "many" TransactionItem
-  TransactionItem "many" --> "1" Product
-  Transaction "0..1" --> Member
-  Category "1" --> "many" Vendor
-```
+![Figure 2. Recovered legacy domain relationships](figures/legacy_domain.png)
 
-The old transaction flat file repeats a transaction identifier for each product line. A line stores transaction ID, product ID, customer/member ID, quantity, and date. Sale items do not snapshot the unit price, so historical totals cannot be recomputed reliably if product prices later change.
+The transaction file repeats a transaction identifier for each item. Each row stores a transaction ID, product ID, customer/member ID, quantity, and date. It does not preserve the unit price used at sale time or the amount tendered. Historical financial totals therefore cannot be independently reconstructed after product prices change.
 
-### 3.2 Detected code and data smells
+### 4.2 Code and data smells
 
-| Finding | Evidence in legacy design | Consequence | Target treatment |
+| Finding | Legacy evidence | Effect | Target treatment |
 |---|---|---|---|
-| God manager / mixed concerns | `ProductManager`, `TransactionManager` manage collections, file parsing/writes, rules, and Swing table models | Change to persistence can impact UI and rules together | Separate service, repository, and presentation boundaries |
-| UI abstraction leaks into managers | `getTableModel()` returns `AbstractTableModel` from domain managers/entities | Domain code depends on Swing | HTTP adapter serializes repository/service output instead |
-| Repeated CSV persistence logic | Each manager independently reads/writes files; shared `Util.splitCsv` is not quote-aware | Fragile parsing and inconsistent error handling | Standard-library CSV migration, SQL constraints, bound parameters |
-| Money represented as `double` | Product and transaction values use floating-point arithmetic | Rounding can produce inconsistent totals | Integer cents in target schema and checkout service |
-| Weak referential integrity | IDs and relationships are checked during loading; malformed rows may be skipped | Data loss and orphaned transaction data can be hidden | Foreign keys; explicit migration warnings |
-| Credential exposure | Storekeeper records are plaintext name/password pairs | Credentials are not safe to expose or reuse | Legacy login not migrated; authentication is a known deployment blocker |
-| Suspicious customer mapping | Transaction loader branches on `PUBLIC` but assigns `getMember("PUBLIC")`; other IDs map to public customer | Historical customer association is inverted | Migration maps `PUBLIC` to null and valid IDs to members; warns on unknown IDs |
-| Inventory/payment partial failure | Transaction logic mutates points and stock in separate manager calls; catches stock errors and attempts partial deduction | Inconsistent sale state is possible | Atomic SQLite transaction; insufficient stock rejects and rolls back |
-| Date handling ambiguity | Mutable static `SimpleDateFormat`, date-only persistence, end-of-day helper | Thread safety and boundary errors | ISO date strings for imported sales; further discount-date rules need characterization |
-| Derived transaction values | Subtotal and discount/payment data are partly calculated in memory and not persisted | Historical receipts/reporting lose financial detail | Target schema persists subtotal, discount, total, cash, and point values for new sales |
-| Identity/data limitations | Member `id` is phone; old samples have no database keys or unique constraints | Phone changes affect references; duplicates are possible | Phone retained as current member ID for legacy mapping; future stable IDs recommended |
+| God managers and mixed concerns | ProductManager and TransactionManager combine rules, collections, file I/O, and table models | UI, persistence, and business changes are coupled | Separate service, repository, database, and HTTP responsibilities |
+| Presentation leaks into domain managers | Managers expose Swing AbstractTableModel objects | Domain layer depends on Swing | HTTP adapter returns JSON and HTML views |
+| Repeated fragile CSV handling | Managers duplicate file operations; splitCsv is not quote-aware | Inconsistent parsing and error handling | Centralize one-time import through Python csv.reader |
+| Floating-point money | Java code uses double for prices/totals | Rounding differences can accumulate | Persist currency as integer cents |
+| Weak referential integrity | File loaders validate IDs inconsistently | Orphans and skipped rows can go unnoticed | Foreign keys, uniqueness constraints, and migration warnings |
+| Plaintext credentials | Storekeeper records contain passwords | Credentials are unsafe to expose or reuse | Do not migrate the legacy login data; authentication remains a deployment blocker |
+| Customer mapping ambiguity | PUBLIC and member IDs are handled inconsistently in transaction loading | Historical sale ownership can be inverted | Map PUBLIC to null; map known member IDs to member rows |
+| Partial checkout updates | Stock, points, and transactions can be mutated across manager calls | Failure may leave an incomplete sale | One SQLite transaction with rollback on failure |
+| Date boundary ambiguity | Mutable SimpleDateFormat and end-of-day helper | Thread-safety and expiry-boundary risks | Store ISO dates and test eligibility in service logic |
+| Missing sale snapshots | Old transaction rows omit sale price/payment detail | Historical totals are not auditable | Store unit-price snapshots and sale totals for new checkouts |
 
-### 3.3 Important behavior distinctions
+### 4.3 Behavior recovered and corrected
 
-Observed Java behavior awards one point per ten dollars of pre-discount subtotal and values one point at five dollars in the code constants. The point redemption clamp compares point count to a currency amount before later multiplying by the point value; that mismatch is a likely defect. Target checkout caps points by remaining amount due, applies the highest date-valid discount, restricts member-only discounts to members, and preserves the `MEMBER_FIRST`/`MEMBER_SUBSEQ` point-marker rules. The first completed member purchase initializes points instead of retaining the legacy `-1` sentinel. The service accepts an explicit discount percentage for controlled demonstrations; otherwise it calculates the eligible discount.
+The Java implementation awards loyalty points from the pre-discount subtotal and defines a fixed currency value for each redeemed point. The legacy redemption clamp appears to compare point count with a currency amount before applying the point value; this is treated as a likely defect. The new service caps redemption against the remaining amount due, selects the highest eligible date-valid discount, and applies member-only discounts only to member sales. The first completed member purchase initializes points rather than carrying forward the legacy negative sentinel. These are behavior decisions, not claims of byte-for-byte parity; they should be confirmed against instructor expectations if exact legacy equivalence is required.
 
-## 4. Code restructuring
+## 5. Code restructuring
 
-### 4.1 Refactorings implemented
+### 5.1 Refactoring record
 
-1. **Extracted presentation from rules.** New request handling and HTML live in `pos/web.py`; checkout/business rules live in `pos/services.py`. The service can be called and tested without starting a browser.
-2. **Introduced a relational repository boundary.** `pos/repositories.py` performs read-side listing and isolates query access from the HTTP handler. `pos/database.py` owns connection lifetime and schema initialization.
-3. **Replaced floating point persistence with integer minor units.** The product and sale schema uses integer cents. Checkout computes and persists the full sale in one SQL transaction.
-4. **Replaced load-time silent coercion with an explicit migration.** `pos/migrate.py` handles legacy data in one operation and reports skipped/adjusted rows; reruns against populated databases are refused.
-5. **Centralized checkout validation.** Quantity, product, member, stock, points, and payment checks are performed before the sale commit. Any exception rolls back sale, points, and inventory together.
-
-These are project-wide refactorings. The team must assign each member at least three distinct refactoring entries they personally performed and can explain. Do not claim individual work from this automatically generated project record.
-
-### 4.2 Refactoring log template
-
-| Member (name/ID) | Refactoring 1: before → after, files, reason | Refactoring 2: before → after, files, reason | Refactoring 3: before → after, files, reason | Owned deliverable | Signature/date |
-|---|---|---|---|---|---|
-| `[Member 1]` | `[Complete with actual work]` | `[Complete with actual work]` | `[Complete with actual work]` | `[Phase/output]` | `[Sign]` |
-| `[Member 2]` | `[Complete with actual work]` | `[Complete with actual work]` | `[Complete with actual work]` | `[Phase/output]` | `[Sign]` |
-| `[Member 3, if applicable]` | `[Complete with actual work]` | `[Complete with actual work]` | `[Complete with actual work]` | `[Phase/output]` | `[Sign]` |
-
-## 5. Data restructuring
-
-### 5.1 Target schema
-
-```mermaid
-erDiagram
-  CATEGORY ||--o{ PRODUCT : groups
-  CATEGORY ||--o{ VENDOR : supplies
-  MEMBER ||--o{ SALE : makes
-  SALE ||--|{ SALE_ITEM : contains
-  PRODUCT ||--o{ SALE_ITEM : sold_as
-  CATEGORY { TEXT id PK TEXT name }
-  PRODUCT { TEXT id PK TEXT category_id FK TEXT name INTEGER quantity INTEGER price_cents TEXT barcode }
-  MEMBER { TEXT id PK TEXT name TEXT phone INTEGER points }
-  DISCOUNT { TEXT id PK TEXT description TEXT start_date INTEGER duration_days INTEGER percent TEXT applies_to }
-  VENDOR { TEXT id PK TEXT name TEXT description TEXT category_id FK }
-  SALE { INTEGER id PK TEXT member_id FK TEXT sold_at INTEGER subtotal_cents INTEGER discount_cents INTEGER total_cents INTEGER cash_cents INTEGER points_redeemed INTEGER points_earned }
-  SALE_ITEM { INTEGER sale_id PK FK TEXT product_id PK FK INTEGER quantity INTEGER unit_price_cents }
-```
-
-The schema normalizes category, product, member, discount, vendor, sale, and sale-line records. Sale lines snapshot their unit price. Products reference categories; sales optionally reference a member; sale lines reference both sale and product. Checks enforce nonnegative inventory and money and positive sale-line quantity. Barcode and member phone fields are unique.
-
-### 5.2 Migration procedure
-
-Run `python -m pos.migrate --source ../data-sample --database data/pos.sqlite3` from `reengineered/`. The importer uses Python's CSV reader, maps `PUBLIC` transactions to a null member, maps valid member phone IDs to member records, groups repeated transaction rows under one sale, preserves historical transaction IDs/dates, converts product prices to cents, and prints counts and row warnings. Historical sale monetary totals cannot be recovered from the old transaction file because it contains no payment, discount, or price snapshots; migration therefore derives subtotal from current product prices and marks cash equal to subtotal. These values are estimates, not audited historical amounts.
-
-The importer rejects non-empty databases, so take a backup before any manual changes and choose a new destination for another import. It is not a general database upgrade tool.
-
-Sample migration result: 5 categories, 10 products, 11 members, 5 discounts, 20 vendors, 3 sales, and 4 sale lines imported with no warnings. Storekeeper credentials were intentionally not imported because the legacy file contains plaintext passwords.
-
-The public repository substitutes synthetic member names and identifiers in the sample member and transaction files. Transaction references remain consistent with those synthetic IDs. The legacy storekeeper credential file and generated SQLite database are not included in the public repository; recreate the database through the migration command.
-
-The original Java test directory is also omitted from the public mirror because its test fixtures include member-like names and identifiers. The reengineered Python tests are included and pass independently.
-
-## 6. Forward engineering
-
-### 6.1 Target architecture
-
-```mermaid
-flowchart TB
-  Browser[Browser UI / JSON client] --> HTTP[HTTP presentation adapter]
-  HTTP --> Service[POS application service]
-  Service --> Repo[Repository boundary]
-  Repo --> DB[(SQLite relational database)]
-  Migrator[Legacy migration utility] --> DB
-  Service --> Rules[Checkout, stock, payment and loyalty rules]
-```
-
-### 6.2 Technology rationale
-
-| Choice | Rationale |
-|---|---|
-| Python 3 | Concise implementation suited to a short reengineering project; standard library enables a reproducible local demo without package downloads |
-| SQLite | Relational database with foreign keys, transactions, and no separate server process; fits a single-machine classroom demonstration |
-| `http.server` and JSON | Provides a thin browser/UI and API adapter without introducing a framework dependency; intentionally limited to a local demo |
-| `unittest` | Built-in automated test runner; tests can execute in a clean Python installation |
-| Integer cents | Avoids floating-point persistence and makes arithmetic deterministic at the currency minor-unit level |
-| Repository + service separation | Keeps persistence queries and application rules out of the HTTP handler, making the core logic directly testable |
-
-### 6.3 Legacy-to-target mapping
-
-| Legacy component | Target component |
-|---|---|
-| Swing panels and listener interfaces | `pos/web.py` HTML and JSON routes |
-| `ProductManager`, `CategoryManager`, etc. | `POSService` plus `Repository` read operations |
-| Domain manager file load/store methods | `Database` and SQLite schema |
-| `Util.splitCsv` | `csv.reader` in one-time `migrate.py` |
-| `TransactionManager.addTransaction` | `POSService.checkout` atomic transaction |
-| `data-sample/*.dat` | `migrate.py` → normalized `data/pos.sqlite3` |
-| Swing `AbstractTableModel` | JSON list responses rendered by browser tables |
-| Printer interfaces and receipt dialog | Not yet carried forward; recorded as a limitation |
-| Storekeeper plaintext login | Not migrated; secure authentication is required before non-local deployment |
-
-## 7. Risk analysis and testing
-
-### 7.1 Risk register
-
-| Risk | Likelihood | Impact | Mitigation / status |
+| Refactoring | Before | After | Reason and effect |
 |---|---|---|---|
-| Legacy sample data contains malformed or orphaned rows | Medium | High | Importer validates references, skips invalid rows with warnings; review warnings before accepting migration |
-| Historical totals are reconstructed using current product price | High | Medium | Explicitly label as estimates; do not use imported sales for financial reconciliation |
-| Discount date boundary behavior differs from the legacy calendar helper | Medium | Medium | Service uses inclusive ISO-date duration checks; add characterization cases around expiry dates if exact legacy parity is required |
-| Login is absent in target demo | High for network deployment | High | Bind to localhost by default; do not deploy beyond demo; add salted password hashes, roles, and session controls first |
-| Vendor purchasing and printer paths are not ported | High | Medium | Document as incomplete; assess scope with instructor and implement if functionality preservation requires it |
-| Concurrency during checkout | Low for local demo | High | `BEGIN IMMEDIATE`, SQLite constraints, inventory checks, one atomic commit; load test before multi-terminal use |
-| Duplicate/unknown member phone IDs | Medium | Medium | Unique constraints and warnings; manual reconciliation required if data violates uniqueness |
-| Missing group identity, signatures, and private repository URL | High until completed | High | Team fills cover fields and distribution table, commits individual work, and verifies private remote |
-| Original Java tests cannot run in this workspace | Medium | Medium | Preserve them; establish JDK/JUnit build before claiming legacy regression execution |
+| Extract application service | Checkout rules mixed into UI callbacks and managers | POSService.checkout centralizes validation and sale rules | Service can be tested without starting the UI |
+| Introduce repository and database boundary | Managers read files and expose UI table models | Repository handles read queries; Database owns connections/schema | Reduces coupling between presentation, rules, and persistence |
+| Replace file persistence with relational persistence | Separate positional files with weak relationship checks | SQLite tables, foreign keys, uniqueness and check constraints | Makes relationships explicit and rejects invalid writes |
+| Make checkout atomic | Stock, points, and transaction updates can fail independently | Sale, items, inventory, and loyalty changes commit or roll back together | Prevents partial sale state on tested failures |
+| Use integer minor currency units | Currency stored/calculated with floating-point values | Price and totals stored as integer cents | Avoids floating-point storage and provides repeatable arithmetic |
+| Isolate import and validation | Loading occurs implicitly in manager construction | One-time migrate command parses, validates, reports, and refuses populated targets | Makes data conversion observable and reruns safer |
 
-### 7.2 Automated test evidence
+### 5.2 Target module responsibilities
 
-Executed from `reengineered/` with `python -m unittest discover -s tests -v` on 29 November 2026: **11 tests passed**. The tests verify successful member checkout updates stock and awards points, insufficient stock has no partial effect, insufficient payment rolls back, duplicate cart lines combine, point redemption is capped at the amount due, highest eligible discount selection and first-purchase point initialization, low-stock reporting/restocking, member and discount creation, non-colliding product IDs after deletion, and migration imports sample products/sales while refusing a duplicate import. This is functional test evidence for implemented scope; it does not establish complete parity with every Swing workflow.
+| Module | Responsibility |
+|---|---|
+| pos/web.py | HTTP routes, HTML page, JSON input/output, local server startup |
+| pos/services.py | Checkout, discounts, inventory, member points, administration and reporting rules |
+| pos/repositories.py | Read-side listing and query operations |
+| pos/database.py | SQLite schema, connection lifecycle, and transaction configuration |
+| pos/migrate.py | Legacy flat-file import, row validation, ID mapping, and import summary |
+| tests/test_pos.py | Service and migration tests using temporary databases and fixtures |
 
-## 8. Team work distribution and sign-off
+This is a project-level refactoring record. It describes changes present in the codebase and does not assign individual authorship.
 
-Every member must replace the placeholders below with their own verified tasks. Each student needs at least three major refactorings documented in the previous log and ownership of at least one phase deliverable. Each member must review, understand, and be able to modify the code they claim.
+## 6. Data restructuring
 
-| Member name and student ID | Phase deliverables owned | Individual refactorings (minimum 3) | Evidence / commits | Signature |
-|---|---|---|---|---|
-| `[Member 1]` | `[Inventory/documentation/etc.]` | `[List three actual changes]` | `[Commit hashes]` | `[Sign]` |
-| `[Member 2]` | `[Data/code/testing/etc.]` | `[List three actual changes]` | `[Commit hashes]` | `[Sign]` |
-| `[Member 3, if applicable]` | `[Forward engineering/slides/etc.]` | `[List three actual changes]` | `[Commit hashes]` | `[Sign]` |
+### 6.1 Target relational model
 
-## 9. Conclusion and remaining work
+![Figure 3. Normalized SQLite relationships](figures/target_erd.png)
 
-The reengineered application establishes a clearer separation between web presentation, application rules, data access, and persistence. A relational schema enforces core references, and checkout now commits stock, sale lines, and loyalty updates atomically. The importer provides a traceable path from the original sample files and highlights data that needs human review.
+The schema contains category, product, member, discount, vendor, sale, sale_item, and storekeeper tables. Products reference categories; vendors may reference categories; sales optionally reference a member; sale items reference both their sale and product. Sale items store the unit price snapshot. Foreign keys protect relationships, unique constraints protect barcodes and member phone IDs, and check constraints protect inventory and currency values.
 
-Before submission, the group must complete its real names, IDs, signatures, private repository URL, and per-member refactoring and commit evidence. The team should also decide whether remaining printer, authentication, vendor purchasing, and report-screen behavior falls within the instructor's functional preservation expectation, then either implement and verify it or disclose it during presentation.
+### 6.2 Migration and data quality
+
+From the reengineered directory, the import command is:
+
+    python -m pos.migrate --source ../data-sample --database data/pos.sqlite3
+
+The migration uses Python's CSV parser, converts product prices to cents, maps PUBLIC transactions to a null member, maps known member identifiers to member rows, groups repeated transaction rows under a sale, and emits row-level warnings. The importer refuses to write into a populated database to avoid silently merging or duplicating data.
+
+The sample import result recorded by the project is 5 categories, 10 products, 11 members, 5 discounts, 20 vendors, 3 sales, and 4 sale lines, with no warnings. The old transaction data lacks payment, discount, and unit-price snapshots. Imported monetary values are therefore estimates based on current product prices and must not be used for financial reconciliation. Plaintext storekeeper passwords are not imported.
+
+The public mirror uses synthetic member names and IDs in its sample member and transaction records. The credential file, generated SQLite database, and legacy Java test directory containing member-like values are excluded from the public mirror. The sample transaction references remain aligned with the synthetic member identifiers.
+
+## 7. Forward engineering
+
+### 7.1 Target architecture and request flow
+
+![Figure 4. Reengineered layered architecture](figures/target_architecture.png)
+
+![Figure 5. Atomic checkout flow](figures/checkout_flow.png)
+
+The browser is a thin presentation layer. It sends requests to the standard-library HTTP adapter. The adapter parses requests and invokes the POS service. The service applies business rules and uses repository/database operations. The migration utility is a separate import path into the same SQLite schema. Checkout uses a write transaction so sale, sale lines, stock changes, and member points are committed as one unit.
+
+### 7.2 Technology decisions
+
+| Choice | Rationale | Trade-off |
+|---|---|---|
+| Python 3 | Concise, familiar implementation with a built-in test framework | Dynamic typing needs disciplined validation and tests |
+| SQLite | Relational constraints and transactions without a separate server | Suitable for a local demonstration, not a multi-terminal production deployment without further design |
+| Standard-library HTTP server | Avoids package installation and keeps the presentation adapter small | Less routing, security, and production support than a full web framework |
+| unittest | Available in a clean Python installation | Small suite does not replace broader end-to-end and legacy characterization tests |
+| Integer cents | Deterministic currency representation | Values must be converted at display/input boundaries |
+| Service plus repository separation | Keeps core rules independently callable and limits persistence leakage | Current repository is a lightweight boundary, not a full ORM |
+
+### 7.3 Legacy-to-target mapping
+
+| Legacy component | Target component | Status |
+|---|---|---|
+| Swing panels and listeners | pos/web.py HTML and JSON routes | Core checkout/catalog paths implemented; not every screen reproduced |
+| ProductManager and CategoryManager | POSService with repository reads | Core product/category operations represented |
+| Manager file loading and saving | Database and SQLite schema | Replaced for target workflows |
+| Util.splitCsv | csv.reader in migrate.py | Replaced by one-time migration parser |
+| TransactionManager.addTransaction | POSService.checkout | Atomic target transaction |
+| data-sample flat files | migrate.py into normalized SQLite | Migration implemented |
+| Swing AbstractTableModel | JSON list responses and browser tables | Replaced for available screens |
+| Printer interfaces and receipt dialog | No target equivalent | Not implemented |
+| Storekeeper plaintext login | No target equivalent | Not migrated; authentication is required before non-local deployment |
+| Vendor purchasing workflow | No complete target workflow | Not implemented |
+| Full legacy report screens | Partial summary/report endpoint | Not fully implemented |
+
+## 8. Risk analysis and testing
+
+### 8.1 Risk register
+
+| Risk | Likelihood | Impact | Mitigation or status |
+|---|---|---|---|
+| Malformed or orphaned legacy rows | Medium | High | Import validates references and reports skipped or repaired rows; review warnings before accepting data |
+| Imported historical sale totals are estimates | High | Medium | Mark totals as estimates; never use for accounting reconciliation |
+| Discount expiry semantics differ at date boundaries | Medium | Medium | Target uses inclusive date rules; add characterization tests if exact parity is required |
+| Authentication is absent | High outside local demo | High | Bind to localhost; do not expose to a network until password hashing, sessions, and roles are implemented |
+| Vendor ordering and printing are absent | High | Medium | Documented as incomplete; implement if required by the accepted scope |
+| Concurrent checkout load | Low for local demo | High | SQLite write transaction and constraints; concurrency/load testing remains future work |
+| Legacy Java suite cannot be executed from current setup | Medium | Medium | Establish the expected JDK/JUnit build before claiming legacy regression comparison |
+| Historical totals lack source fields | High | Medium | Preserve provenance and label reconstructed amounts as estimates |
+
+### 8.2 Test execution record
+
+The requested test run was executed from the reengineered directory on 29 November 2026 using:
+
+    python -m unittest discover -s tests -v
+
+**Result: 11 tests run, 11 passed, 0 failures, 0 errors.** The run completed in 0.943 seconds. This is test evidence for the reengineered Python scope only. The original Java/JUnit test suite was not run as part of this command.
+
+| Test area | Tests | Result |
+|---|---:|---|
+| Checkout, payment, discounts, and loyalty | 7 | 7 passed |
+| Inventory and catalog behavior | 2 | 2 passed |
+| Member and discount validation | 1 | 1 passed |
+| Legacy data migration | 1 | 1 passed |
+| **Total** | **11** | **11 passed** |
+
+![Figure 6. Automated test results by behavior area](figures/test_results.png)
+
+The tests cover successful member checkout with stock deduction and point accrual; rollback on insufficient payment; rejection of insufficient inventory without partial mutation; discount selection and first-purchase point initialization; duplicate cart-line consolidation; atomic point redemption and redemption caps; low-stock reporting and restocking; member/discount validation; non-colliding product ID generation after deletion; and sample migration with duplicate-import refusal.
+
+### 8.3 Verification limits
+
+The tests focus on service and migration behavior. They do not verify every browser route, every legacy Swing workflow, production security, concurrent multi-terminal traffic, receipt/label printers, or all possible malformed data combinations. No claim of exhaustive parity or production readiness is made.
+
+## 9. Conclusion
+
+The six reengineering phases produced an inventory and recovered module map, updated technical documentation, identified legacy code and data smells, introduced a service/repository/database separation, normalized flat-file data into a relational schema, and delivered a local web-based implementation. The strongest measured result in this report is the test run: 11 of 11 target tests passed. Architecture and data flow are now explicit, and checkout changes are atomic under the tested failure cases.
+
+The implementation remains a demonstration rather than a complete operational replacement. Authentication, vendor purchasing, printer integrations, and full legacy report/administration screens have not been carried forward. Historical financial totals created by migration are estimates. These limitations should be stated when demonstrating the software and addressed before any real store deployment.
+
+## References
+
+1. Legacy source repository supplied for the project: https://github.com/yangzai/unit1-ca
+2. Reengineered source modules and test suite in this project: pos/ and tests/test_pos.py
