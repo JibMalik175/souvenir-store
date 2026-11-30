@@ -3,7 +3,18 @@
 **Technical report**  
 **Legacy baseline:** Java Swing POS from yangzai/unit1-ca  
 **Target:** Python 3, SQLite, and a standard-library HTTP server  
+**Team members:** Jibran Malik (i222517), Muhammad Talha (i228798), Agha Ahsan (i211117)  
 **Test run:** 29 November 2026, 11 tests passed
+
+### Project team
+
+| Member | Student ID |
+|---|---|
+| Jibran Malik | i222517 |
+| Muhammad Talha | i228798 |
+| Agha Ahsan | i211117 |
+
+This report records project-level engineering work. Individual task ownership, personal refactoring logs, and member signatures should reflect the work each student actually completed.
 
 ## Executive summary
 
